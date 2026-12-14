@@ -218,6 +218,10 @@ select{background:var(--panel2);border:1px solid var(--line);border-radius:10px;
 .saved .open span{font-size:12.5px;color:var(--muted)}
 .saved .del{flex:none;width:40px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;color:var(--muted);font-size:16px}
 .saved .del:hover{border-color:var(--bad);color:var(--bad)}
+.free-only{display:none!important}
+body.free-mode .free-only{display:flex!important;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap}
+@media(max-width:700px){body.free-mode #gameMeta{display:none}body.free-mode .gameinfo{margin-bottom:6px}}
+body.free-mode .not-free,body.free-mode #gamePick,body.free-mode #retrySide{display:none!important}
 .board.retrying{touch-action:none}
 .board.retrying .sq{cursor:pointer}
 .pc.lifted{opacity:.28}
@@ -507,6 +511,7 @@ body.on-start .l-final{background:radial-gradient(600px 300px at 50% 0,rgba(88,7
           <p>Stockfish 19 reviews your game move by move. A virtual coach explains the tactics, the structure and the plans in plain words, out loud, while the board lights up the squares it is talking about.</p>
           <div class="l-cta">
             <button class="l-btn main" id="startBtn" type="button">Start reviewing <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+            <button class="l-btn ghost" id="heroBoard" type="button">Analysis board</button>
             <button class="l-btn ghost" id="heroDemo" type="button">Watch the Opera Game</button>
             <button class="l-btn ghost" id="heroInstall" type="button" hidden>Install app</button>
           </div>
@@ -555,7 +560,7 @@ body.on-start .l-final{background:radial-gradient(600px 300px at 50% 0,rgba(88,7
     </section>
 
     <section id="importView" class="import" hidden>
-      <div class="backrow"><button class="btn sm" id="backHome" type="button">&larr; Home</button><span class="hint">Paste a game, upload a file or open a sample</span></div>
+      <div class="backrow"><button class="btn sm" id="backHome" type="button">&larr; Home</button><span class="hint">Paste a game, upload a file or open a sample</span><button class="btn sm" id="importBoard" type="button" style="margin-left:auto">Open analysis board</button></div>
       <div class="card lead drop" id="drop">
         <span class="eyebrow">Import</span>
         <h2>Paste a game to review</h2>
@@ -592,7 +597,13 @@ body.on-start .l-final{background:radial-gradient(600px 300px at 50% 0,rgba(88,7
     <section id="reviewView" hidden>
       <div class="card tool" style="margin-bottom:18px">
         <div class="gameinfo"><h2 id="gameTitle"></h2><div class="meta" id="gameMeta"></div><select id="gamePick" aria-label="Choose game" hidden></select></div>
-        <div class="run">
+        <div class="run free-only" id="freeBar">
+          <span class="hint" title="Playing a different move from an earlier position replaces the moves after it.">Drag or tap pieces for both sides. Each move is graded and explained.</span>
+          <button class="btn sm" id="fbTake" type="button">Take back</button>
+          <button class="btn sm" id="fbNew" type="button">New board</button>
+          <button class="btn sm" id="fbLoad" type="button">Import a game</button>
+        </div>
+        <div class="run not-free">
           <span class="hint" id="runInfo"></span>
           <button class="btn primary" id="analyzeBtn">Analyze game</button>
           <button class="btn" id="cancelBtn" hidden>Stop</button>
@@ -5442,11 +5453,11 @@ function analyseMove(i){
   // Miss: this move did not lose material or allow mate, but a better move was available and a chance went unused
   // (the opponent had just erred, the best move won material or mate, or this side was already clearly better).
   // Blunder is kept for moves that actually lose material or allow mate, and for huge swings (40%+).
-  var oppErr=!!(c.prev&&!c.prev.playedIsBest&&(c.prev.engLoss!=null?c.prev.engLoss:c.prev.loss)>=10);
+  var oppErr=!!(c.prev&&!c.prev.playedIsBest&&(c.prev.engLoss!=null?c.prev.engLoss:c.prev.loss)>=15);
   c.oppErr=oppErr;
   var losesMaterial=c.matLoss>=2||c.hangNet>=2||!!c.allowedMate;
-  var chanceMissed=oppErr||!!c.missedMate||(c.bestMat>=1&&c.loss>=15)||(c.wBefore>=75&&c.loss>=15);
-  if(!losesMaterial&&chanceMissed&&c.loss>=10&&c.loss<40&&(g==='inaccuracy'||g==='mistake'||g==='blunder'))g='miss';
+  var chanceMissed=oppErr||!!c.missedMate||(c.bestMat>=3&&c.loss>=15)||(c.wBefore>=80&&c.loss>=15);
+  if(!losesMaterial&&chanceMissed&&c.loss>=12&&c.loss<40&&(g==='inaccuracy'||g==='mistake'||g==='blunder'))g='miss';
   if((g==='inaccuracy')&&S.inBook&&S.inBook[i]&&i<=22)g='good';
   if(c.allowedMate&&c.wBefore>15&&(g==='inaccuracy'||g==='mistake'||g==='good'))g='blunder';
   if(S.inBook&&S.inBook[i+1]){g='book';c.engLoss=c.loss;c.loss=0;}
@@ -6020,7 +6031,7 @@ function strategyNotes(c){
   // --- the picture after the move ---
   var mm=matFen(c.fenB,mc)-matFen(c.fenB,oc);
   if(Math.abs(mm)>=1)pic.push('Material: '+(mm>0?me+' is ahead by ':opp+' is ahead by ')+pts(Math.abs(mm))+(Math.abs(mm)>=3?' (a full piece or more)':'')+'.');
-  else pic.push('Material is level, so the fight is about structure, activity and king safety.');
+  else pic.push(pickV(['Material is level, so the fight is about structure, activity and king safety.','With material even, the game turns on piece activity, pawn structure and who has the safer king.','Neither side is ahead in material, so small positional edges decide things.'],c));
   var kn=[];
   ['w','b'].forEach(function(col){
     var s=B[col],nm=side(col),bits=[];
@@ -6246,7 +6257,7 @@ function gmComment(c){
     var ca=activity(c.fenA,c.color),cb=activity(c.fenB,c.color),oa=activity(c.fenA,c.opp),ob=activity(c.fenB,c.opp);
     if(oa-ob>=4)s2.push('It is also a restricting move: '+opp+' has '+(oa-ob)+' fewer legal moves than before, so the opposing pieces lose breathing room.');
     else if(cb-ca>=4)s2.push('It improves '+me+'\'s piece activity noticeably (from '+ca+' to '+cb+' legal moves), which is how positional advantages are built.');
-    else if(ph==='opening'&&c.loss<5)s2.push('The move follows the opening principles: fight for the centre, develop with purpose, and keep the king safe.');
+    else if(ph==='opening'&&c.loss<5)s2.push(pickV(['The move follows the opening principles: fight for the centre, develop with purpose, and keep the king safe.','A sound opening move: it adds to the fight for the centre while keeping development and king safety on track.','Nothing flashy, but it fits the opening plan: pieces out, centre contested, king looked after.','It is a developing move in the classical spirit, helping the pieces work together before the middlegame starts.','This keeps to the basics of the opening: control the middle, bring the pieces out, and get ready to castle.'],c));
   }
   s2.forEach(function(x){out.push(x);});
   // 3. concrete variation with evaluation
@@ -7057,6 +7068,7 @@ function renderBoard(){
   }
   if(S.retry){arrows=S.retry.show?'<svg class="arrows" viewBox="0 0 8 8" aria-hidden="true">'+arrowSvg(S.retry.c.bestUci,'#2fb36a')+'</svg>':'';}
   if(R0&&R0.promo)arrows+=promoHtml(R0);
+  if(S.free&&!R0&&S.fp&&S.fp.promo)arrows+=promoHtml({c:{color:S.fp.promo.color}});
   $('board').innerHTML=h+arrows;
   applyHl();applyRetryUi();
   if(S.anim&&!reduceMotion&&$('animToggle').checked){
@@ -7101,6 +7113,9 @@ function pieceAt(fen,sq){var b=newChess(fen).board();return b[8-(+sq[1])][sq.cha
 /* ---------- Retry mistakes: a guided session with real piece moving ---------- */
 function canRetry(c){return !!(c&&['blunder','mistake','miss','inaccuracy'].indexOf(c.cls)>=0&&!c.playedIsBest&&c.bestUci&&!S.running);}
 function rqSide(){var e=$('retrySide');return e?e.value:'both';}
+function gameKey(){var t=(S.fens||[]).join('|'),h=5381;for(var k=0;k<t.length;k++)h=((h*33)^t.charCodeAt(k))>>>0;return 'g'+h+'_'+(S.fens||[]).length;}
+function solvedGet(){try{var o=JSON.parse(localStorage.getItem('so_rsolved')||'{}')||{};return o[gameKey()]||[];}catch(e){return [];}}
+function solvedAdd(i){try{var o=JSON.parse(localStorage.getItem('so_rsolved')||'{}')||{},k=gameKey(),a=o[k]||[];if(a.indexOf(i)<0)a.push(i);o[k]=a;var ks=Object.keys(o);if(ks.length>60)delete o[ks[0]];localStorage.setItem('so_rsolved',JSON.stringify(o));}catch(e){}}
 function retryTargets(){
   var sd=rqSide(),out=[];
   (S.cls||[]).forEach(function(c){
@@ -7116,6 +7131,8 @@ function rtimer(R,fn,ms){var t=setTimeout(function(){if(S&&S.retry===R)fn();},ms
 function startRetrySession(){
   if(!S||S.running)return;
   var t=retryTargets();if(!t.length)return;
+  var done=solvedGet(),todo=t.filter(function(i){return done.indexOf(i)<0;});
+  if(todo.length&&todo.length<t.length)t=todo;
   setPlaying(false);SPEECH.cancel();
   var after=t.filter(function(i){return i>=S.idx-1;});
   var pos=after.length?t.indexOf(after[0]):0;
@@ -7273,7 +7290,7 @@ function retryVerdict(R,m,v){
     var tag=v.best?'Best move':(loss<=1.5?'Excellent':'Good move');
     R.done=true;R.busy=false;R.badge={sq:m.to,kind:'ok'};
     R.msg='<span class="ok">'+tag+'.</span> <b>'+esc(m.san)+'</b> keeps '+Math.round(w)+'% for '+me+(v.best?'.':', close to the best move <b>'+esc(c.bestSan)+'</b> ('+Math.round(c.wBefore)+'%).');
-    if(Q&&!R.revealed)Q.res[c.i]={s:'ok',t:R.tries};
+    if(Q&&!R.revealed){Q.res[c.i]={s:'ok',t:R.tries};solvedAdd(c.i);}
     SFX.play('great',0.14);renderBoard();renderRetryPanel();
     if(v.reply)rtimer(R,function(){retryReply(R,v.reply);},900);
     return;
@@ -7318,7 +7335,7 @@ function endDrag(){
   DRAG=null;
 }
 function retryDown(ev){
-  var R=S&&S.retry;if(!R)return;
+  var R=S&&S.retry;if(!R){if(S&&S.free)freeDown(ev);return;}
   if(ev.button!=null&&ev.button>0)return;
   if(ev.target.closest&&ev.target.closest('.promo')){
     var pb=ev.target.closest('button[data-p]');
@@ -7364,7 +7381,7 @@ function retryUp(ev){
   if(!DRAG||ev.pointerId!==DRAG.id)return;
   var D=DRAG,R=S&&S.retry,sq=sqFromPoint(ev.clientX,ev.clientY);
   endDrag();
-  if(!R)return;
+  if(!R){if(S&&S.free)freeUp(D,sq);return;}
   if(D.moved){
     if(sq&&sq!==D.from&&retryMovesFor(D.from,sq).length){retryAttempt(D.from,sq,'drag');return;}
     if(sq!==D.from){R.from=null;}
@@ -7373,11 +7390,21 @@ function retryUp(ev){
 }
 function retryCancel(ev){
   if(!DRAG||ev.pointerId!==DRAG.id)return;
-  endDrag();if(S&&S.retry){S.retry.from=null;renderBoard();}
+  endDrag();if(S&&S.retry){S.retry.from=null;renderBoard();}else if(S&&S.free&&S.fp){S.fp.from=null;renderBoard();}
 }
 function applyRetryUi(){
   var b=$('board'),R=S.retry;
-  b.classList.toggle('retrying',!!(R&&!R.done));
+  b.classList.toggle('retrying',!!(R&&!R.done)||!!(S.free&&!S.running&&!R));
+  if(S.free&&!R){
+    var F=S.fp;if(!F||!F.from||S.running)return;
+    var se=b.querySelector('.sq[data-sq="'+F.from+'"]');if(se)se.classList.add('rsel');
+    newChess(S.fens[S.idx]).moves({verbose:true}).forEach(function(m){
+      if(m.from!==F.from)return;
+      var d=b.querySelector('.sq[data-sq="'+m.to+'"]');
+      if(d){d.classList.add('rdest');if(m.captured)d.classList.add('cap');}
+    });
+    return;
+  }
   if(!R||!R.from||R.busy)return;
   var sqEl=b.querySelector('.sq[data-sq="'+R.from+'"]');if(sqEl)sqEl.classList.add('rsel');
   newChess(S.fens[R.k]).moves({verbose:true}).forEach(function(m){
@@ -7385,6 +7412,146 @@ function applyRetryUi(){
     var d=b.querySelector('.sq[data-sq="'+m.to+'"]');
     if(d){d.classList.add('rdest');if(m.captured)d.classList.add('cap');}
   });
+}
+/* ---------- Analysis board: play moves for both sides and learn as you go ---------- */
+function freeMovesFor(from,to){
+  return newChess(S.fens[S.idx]).moves({verbose:true}).filter(function(m){return m.from===from&&m.to===to;});
+}
+function freePgn(){
+  var t='[Event "Analysis board"]\n[White "White"]\n[Black "Black"]\n[Result "*"]\n\n',out=[];
+  S.moves.forEach(function(m,i){out.push((i%2===0?(Math.floor(i/2)+1)+'. ':'')+m.san);});
+  return t+out.join(' ')+' *';
+}
+function freeTruncate(n){
+  S.moves.length=n;S.fens.length=n+1;
+  S.pos.length=Math.min(S.pos.length,n+1);S.cls.length=Math.min(S.cls.length,n);
+  S.inBook.length=n+1;S.open.length=n+1;
+  if(S.leftBook>n){S.leftBook=0;S.bookAlts=[];}
+  S.rq=null;S.retry=null;
+}
+function freeAnalyse(k){
+  var G=S;if(!G||!G.free)return;
+  var fen=G.fens[k];
+  G.fq=G.fq.then(function(){
+    if(S!==G||G.fens[k]!==fen||G.pos[k])return;
+    var g=newChess(fen);
+    if(g.moves().length===0){G.pos[k]=terminalRec(g);return;}
+    return eng.ready.then(function(){
+      var d=Math.max(8,Math.min(+$('depth').value||14,16));
+      return eng.analyze(fen,d,7000);
+    }).then(function(lines){
+      if(S!==G||G.fens[k]!==fen||!lines||!lines.length)return;
+      G.pos[k]={term:false,lines:normLines(lines,g.turn())};
+    });
+  }).then(function(){
+    if(S!==G||G.fens[k]!==fen)return;
+    [k-1,k].forEach(function(j){
+      if(j>=0&&j<G.moves.length&&G.pos[j]&&G.pos[j+1]){var r=analyseMove(j);if(r)G.cls[j]=r;}
+    });
+    if(S.idx===k||S.idx===k+1||S.idx===k-1)renderAll();else{renderGraph();renderMoves();renderSummary();renderMoments();}
+    var okc=G.pos[k]?'Position '+k+' analysed':'';
+    progress(1,1,0,okc);
+    if(S.idx===k&&k>0&&G.cls[k-1]&&SPEECH.auto&&!S.retry){clearTimeout(speakTimer);speakTimer=setTimeout(function(){if(S===G&&S.idx===k)speakCurrent();},250);}
+  }).catch(function(e){
+    if(S!==G)return;
+    elog('Analysis board: '+(e&&e.message?e.message:'engine problem'));
+  });
+}
+function startFreeBoard(){
+  if(S){setPlaying(false);S.cancel=true;try{stopAll();}catch(e){}}
+  SPEECH.cancel();
+  S={raw:'',gameIndex:0,hdr:{},moves:[],fens:[START_FEN],idx:0,flipped:false,pos:[],cls:[],running:false,cancel:false,showArrow:$('arrowToggle').checked,playing:false,anim:null,
+     custom:false,off:0,n0:1,hdrOpening:'',white:{name:'White',elo:''},black:{name:'Black',elo:''},
+     inBook:[true],open:[bookInfo(START_FEN)||null],leftBook:0,bookAlts:[],free:true,fp:{from:null,promo:null},fq:Promise.resolve()};
+  $('gameTitle').textContent='Analysis board';
+  $('gameMeta').textContent='Play both sides · every move is graded and explained';
+  showView('review');
+  document.body.classList.add('free-mode');
+  setRunningUi(false);setPlaying(false);
+  progress(0,1,0,'Make a move to begin');
+  renderAll();
+  freeAnalyse(0);
+  SFX.play('start');
+}
+function freeAttempt(from,to,how){
+  var ms=freeMovesFor(from,to);if(!ms.length)return;
+  if(ms[0].promotion){
+    S.fp.promo={from:from,to:to,how:how,color:ms[0].color};S.fp.from=null;renderBoard();return;
+  }
+  freeCommit(ms[0],how);
+}
+function freeCommit(m,how){
+  var fen=S.fens[S.idx],g=newChess(fen),mv=g.move({from:m.from,to:m.to,promotion:m.promotion});
+  if(!mv)return;
+  S.fp.from=null;S.fp.promo=null;
+  var nx=S.moves[S.idx];
+  if(nx&&nx.from===mv.from&&nx.to===mv.to&&(nx.promotion||'')===(mv.promotion||'')){
+    go(S.idx+1,{noSpeak:true,noAnim:how==='drag'});
+    if(!S.cls[S.idx-1])freeAnalyse(S.idx);
+    return;
+  }
+  if(S.idx<S.moves.length)freeTruncate(S.idx);
+  var k=S.idx+1,nf=g.fen();
+  S.moves.push(mv);S.fens.push(nf);
+  var prevIn=S.inBook[k-1],inb=!!(prevIn&&inBook(nf));
+  S.inBook[k]=inb;
+  var info=inb?bookInfo(nf):null;
+  S.open[k]=info||S.open[k-1]||null;
+  if(!inb&&prevIn&&!S.leftBook){
+    S.leftBook=k;
+    S.bookAlts=newChess(fen).moves({verbose:true}).filter(function(x){var q=newChess(fen);q.move(x);return inBook(q.fen());}).map(function(x){return x.san;});
+  }
+  S.raw=freePgn();
+  go(k,{noSpeak:true,noAnim:how==='drag'});
+  progress(0,1,0,'Analysing your move…');
+  freeAnalyse(k);
+}
+function freeTake(){
+  if(!S||!S.free||S.running||!S.moves.length)return;
+  var n=S.moves.length-1;
+  freeTruncate(n);S.raw=freePgn();
+  var ni=Math.min(S.idx,n);
+  SPEECH.cancel();S.idx=ni;S.hl=null;S.anim=null;
+  renderAll();SFX.play('back');
+}
+function freeDown(ev){
+  var F=S.fp;if(!F||S.running)return;
+  if(ev.button!=null&&ev.button>0)return;
+  if(ev.target.closest&&ev.target.closest('.promo')){
+    var pb=ev.target.closest('button[data-p]');
+    if(pb&&F.promo){
+      var P=F.promo,mv=freeMovesFor(P.from,P.to).filter(function(x){return x.promotion===pb.getAttribute('data-p');})[0];
+      F.promo=null;if(mv)freeCommit(mv,P.how);else renderBoard();
+    }
+    ev.preventDefault();return;
+  }
+  if(F.promo){F.promo=null;renderBoard();return;}
+  var sq=sqFromPoint(ev.clientX,ev.clientY);if(!sq)return;
+  var fen=S.fens[S.idx],p=pieceAt(fen,sq),turn=newChess(fen).turn();
+  if(F.from&&F.from!==sq&&freeMovesFor(F.from,sq).length){ev.preventDefault();freeAttempt(F.from,sq,'click');return;}
+  if(p&&p.color===turn){
+    ev.preventDefault();
+    var wasSel=F.from===sq;
+    F.from=sq;
+    renderBoard();
+    var board=$('board'),sqEl=board.querySelector('.sq[data-sq="'+sq+'"]'),pc=sqEl&&sqEl.querySelector('.pc');
+    if(!pc)return;
+    var size=board.getBoundingClientRect().width/8*1.1;
+    var gh=document.createElement('div');gh.className='dragghost';gh.style.width=gh.style.height=size+'px';
+    gh.appendChild(pc.cloneNode(true));document.body.appendChild(gh);
+    DRAG={id:ev.pointerId,from:sq,gh:gh,size:size,sx:ev.clientX,sy:ev.clientY,moved:false,wasSel:wasSel,over:null};
+    pc.classList.add('lifted');
+    try{board.setPointerCapture(ev.pointerId);}catch(e){}
+    moveGhost(ev.clientX,ev.clientY);
+  }else if(F.from){F.from=null;renderBoard();}
+}
+function freeUp(D,sq){
+  var F=S.fp;if(!F)return;
+  if(D.moved){
+    if(sq&&sq!==D.from&&freeMovesFor(D.from,sq).length){freeAttempt(D.from,sq,'drag');return;}
+    if(sq!==D.from)F.from=null;
+    renderBoard();
+  }else if(D.wasSel){F.from=null;renderBoard();}
 }
 function renderExplain(){
   var el=$('explain');
@@ -7608,7 +7775,7 @@ function go(i,opts){
   var prev=S.idx;
   if(i===prev)return;
   S.idx=i;S.retry=null;if(!opts.keepRq)S.rq=null;
-  S.anim=(!opts.silent&&i-prev===1)?{from:S.moves[i-1].from,to:S.moves[i-1].to}:null;
+  S.anim=(!opts.silent&&!opts.noAnim&&i-prev===1)?{from:S.moves[i-1].from,to:S.moves[i-1].to}:null;
   S.showArrow=$('arrowToggle').checked;
   S.hl=null;
   renderAll();
@@ -7766,7 +7933,7 @@ function showView(v){
   try{window.scrollTo(0,0);}catch(e){}
   if(v==='start')LAND_ON=true;else LAND_ON=false;
   document.body.classList.toggle('on-start',v==='start');
-  if(v!=='review'){try{SPEECH.cancel();}catch(e){}try{clearSquareHl();}catch(e){}}
+  if(v!=='review'){try{SPEECH.cancel();}catch(e){}try{clearSquareHl();}catch(e){}document.body.classList.remove('free-mode');}
 }
 var LAND_ON=true,LAND_T=null;
 function initLanding(){
@@ -7940,7 +8107,7 @@ function startGame(text,idx){
     }).join('');
     pick.hidden=false;
   }else pick.hidden=true;
-  showView('review');
+  showView('review');document.body.classList.remove('free-mode');
   $('analyzeBtn').textContent='Analyze game';setRunningUi(false);
   setPlaying(false);
   progress(0,1,0,'Not analyzed yet');
@@ -8103,6 +8270,9 @@ function wire(){
   try{if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&!/claude\.ai|claudeusercontent/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(function(){});}catch(e){}
   $('sampleOpera').onclick=function(){$('pgn').value=SAMPLES.opera;startGame(SAMPLES.opera);};
   $('sampleLegal').onclick=function(){$('pgn').value=SAMPLES.legal;startGame(SAMPLES.legal);};
+  $('heroBoard').onclick=startFreeBoard;$('importBoard').onclick=startFreeBoard;
+  $('fbNew').onclick=startFreeBoard;$('fbTake').onclick=freeTake;
+  $('fbLoad').onclick=function(){if(S){setPlaying(false);S.cancel=true;stopAll();}showView('import');};
   $('newGame').onclick=function(){
     if(S){setPlaying(false);S.cancel=true;stopAll();}
     showView('import');
