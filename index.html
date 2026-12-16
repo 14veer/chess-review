@@ -7656,12 +7656,19 @@ function liveFeed(G,fen,turn){
     G.liveT=setTimeout(function(){
       G.liveT=0;
       if(S===G&&G.fens[G.idx]===fen)refreshEngArrows();
-    },180);
+    },60);
   };
+}
+function engSig(){
+  var N=engArrN(),L=curLines();
+  return L?SHSEL+'|'+S.fens[S.idx]+'|'+L.slice(0,N).map(function(l){return l.pv&&l.pv[0];}).join(','):'';
 }
 function refreshEngArrows(){
   var b=$('board');if(!b||!S)return;
-  var html=engArrowsHtml(),old=b.querySelector('svg.eng');
+  var old=b.querySelector('svg.eng'),sig=engSig();
+  if(old&&sig&&old.getAttribute('data-sig')===sig)return; // same arrows: leave the animation running
+  var html=engArrowsHtml();
+  if(html)html=html.replace('<svg class="arrows eng"','<svg class="arrows eng" data-sig="'+sig+'"');
   if(old){if(html)old.outerHTML=html;else old.parentNode.removeChild(old);}
   else if(html){var sh=$('shapes');if(sh)sh.insertAdjacentHTML('beforebegin',html);}
 }
@@ -7688,7 +7695,7 @@ function arrowSvgX(uci,color,op,sw,hl,anim){
       // a short repeating gradient slid along the arrow forever = flowing rainbow
       var L=Math.min(2.2,Math.max(1.2,len*0.8)),x2=a[0]+ux*L,y2=a[1]+uy*L;
       defs='<defs><linearGradient id="'+gid+'" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="'+a[0]+'" y1="'+a[1]+'" x2="'+x2+'" y2="'+y2+'">'+stops+
-        '<animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="'+(ux*L)+' '+(uy*L)+'" dur="1.6s" repeatCount="indefinite"/></linearGradient></defs>';
+        '<animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="'+(ux*L)+' '+(uy*L)+'" dur="0.9s" repeatCount="indefinite"/></linearGradient></defs>';
     }else{
       defs='<defs><linearGradient id="'+gid+'" gradientUnits="userSpaceOnUse" x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'">'+stops+'</linearGradient></defs>';
     }
