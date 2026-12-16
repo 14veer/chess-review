@@ -222,7 +222,14 @@ select{background:var(--panel2);border:1px solid var(--line);border-radius:10px;
 body.free-mode .free-only{display:flex!important;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap}
 @media(max-width:700px){body.free-mode #gameMeta{display:none}body.free-mode .gameinfo{margin-bottom:6px}}
 body.free-mode .not-free,body.free-mode #gamePick,body.free-mode #retrySide{display:none!important}
-.board.retrying{touch-action:none}
+.board.retrying,.board.drawing{touch-action:none}
+.board.drawing .sq{cursor:crosshair}
+#bDraw[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.arrows.eng{z-index:5}
+.shpal{display:inline-flex;gap:5px;align-items:center;padding:0 4px}
+.shpal button{width:22px;height:22px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer;box-shadow:0 0 0 1px rgba(0,0,0,.18)}
+.shpal button[aria-pressed="true"]{border-color:var(--ink,#1a1f27);transform:scale(1.15)}
+.shpal button.rb{background:conic-gradient(#e53935,#fb8c00,#fdd835,#43a047,#1e88e5,#8e24aa,#e53935)}
 .board.retrying .sq{cursor:pointer}
 .pc.lifted{opacity:.28}
 .dragghost{position:fixed;left:0;top:0;z-index:9999;pointer-events:none;filter:drop-shadow(0 10px 12px rgba(0,0,0,.35));will-change:transform}
@@ -475,6 +482,9 @@ body.on-start .l-final{background:radial-gradient(600px 300px at 50% 0,rgba(88,7
         <h3 style="margin-top:18px">Board</h3>
         <div class="srow"><label for="themeSel">Colours</label><select id="themeSel"><option value="slate">Slate</option><option value="walnut">Walnut</option><option value="moss">Moss</option><option value="ink">Ink</option></select><span></span></div>
         <label class="toggle"><input type="checkbox" id="arrowToggle" checked> Show the best-move arrow</label>
+        <div class="srow"><label for="engArrSel">Engine arrows</label><select id="engArrSel"><option value="0">Off</option><option value="1">Top 1 move</option><option value="2">Top 2 moves</option><option value="3" selected>Top 3 moves</option><option value="4">Top 4 moves</option><option value="5">Top 5 moves</option></select><span></span></div>
+        <div class="srow"><label for="engColSel">Engine arrow colour</label><select id="engColSel"><option value="blue">Blue</option><option value="green">Green</option><option value="red">Red</option><option value="purple">Purple</option><option value="orange">Orange</option><option value="pink">Pink</option><option value="rainbow">Rainbow</option></select><span></span></div>
+        <p class="hint" style="margin:2px 0 6px">Shows the engine's best moves for the position on the board before you play. The strongest is solid, weaker ones fade. Draw your own arrows with a right-click drag (or the Draw button on a phone).</p>
         <label class="toggle"><input type="checkbox" id="hlToggle" checked> Highlight squares as the coach explains them</label>
         <label class="toggle"><input type="checkbox" id="animToggle" checked> Animate piece moves</label>
       </div>
@@ -601,7 +611,10 @@ body.on-start .l-final{background:radial-gradient(600px 300px at 50% 0,rgba(88,7
           <span class="hint" title="Playing a different move from an earlier position replaces the moves after it.">Drag or tap pieces for both sides. Each move is graded and explained.</span>
           <button class="btn sm" id="fbTake" type="button">Take back</button>
           <button class="btn sm" id="fbNew" type="button">New board</button>
+          <button class="btn sm" id="fbFen" type="button">Set position</button>
           <button class="btn sm" id="fbLoad" type="button">Import a game</button>
+          <label class="hint" style="display:flex;align-items:center;gap:6px">Play the engine <select id="fbPlay"><option value="off">Off</option><option value="b">Engine plays Black</option><option value="w">Engine plays White</option></select></label>
+          <label class="hint" style="display:flex;align-items:center;gap:6px">Strength <select id="fbLevel"><option value="1">Beginner</option><option value="6">Casual</option><option value="11" selected>Club</option><option value="16">Expert</option><option value="20">Maximum</option></select></label>
         </div>
         <div class="run not-free">
           <span class="hint" id="runInfo"></span>
@@ -630,6 +643,9 @@ body.on-start .l-final{background:radial-gradient(600px 300px at 50% 0,rgba(88,7
               <button id="bLast" aria-label="Last position"><svg viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M6 5l7 7-7 7"/></svg></button>
             </div>
             <div class="opts">
+              <span id="shPal" class="shpal" role="group" aria-label="Arrow colour"></span>
+              <button class="btn sm" id="bDraw" type="button" aria-pressed="false" title="Draw arrows and circles with a finger. On a computer, right-click and drag.">Draw</button>
+              <button class="btn sm" id="bClear" type="button" title="Clear drawn arrows">Clear</button>
               <button class="btn sm" id="bFlip" aria-label="Flip board">Flip</button>
             </div>
           </div>
@@ -5256,7 +5272,7 @@ Engine.prototype.newGame=function(){
     self.post('ucinewgame');self.post('isready');
   });});
 };
-Engine.prototype.analyze=function(fen,depth,maxMs){
+Engine.prototype.analyze=function(fen,depth,maxMs,mpv,onInfo){
   var self=this;
   return self._idle().then(function(){
     return new Promise(function(resolve){
@@ -5269,14 +5285,38 @@ Engine.prototype.analyze=function(fen,depth,maxMs){
       var mine=function(l){
         if(l.indexOf('bestmove')===0){finish();return;}
         var p=parseInfo(l);
-        if(p&&(!best[p.mpv]||p.depth>=best[p.mpv].depth))best[p.mpv]=p;
+        if(p&&(!best[p.mpv]||p.depth>=best[p.mpv].depth)){best[p.mpv]=p;if(onInfo&&p.pv&&p.pv.length){try{onInfo(Object.keys(best).map(function(k){return best[k];}).sort(function(a,b){return a.mpv-b.mpv;}));}catch(e){}}}
       };
       self.listener=mine;
       self.out++;
+      self.post('setoption name MultiPV value '+(mpv||3));
       self.post('position fen '+fen);
       self.post('go depth '+depth);
       timer=setTimeout(function(){if(self.job===id)self.post('stop');},maxMs);
       dog=setTimeout(finish,maxMs+8000);
+    });
+  });
+};
+Engine.prototype.playMove=function(fen,skill,ms){
+  var self=this;
+  return self._idle().then(function(){
+    return new Promise(function(resolve){
+      var done=false,id=++self.job,dog;
+      function finish(u){
+        if(done)return;done=true;clearTimeout(dog);
+        if(self.listener===mine)self.listener=null;
+        self.post('setoption name Skill Level value 20');
+        resolve(u);
+      }
+      var mine=function(l){
+        if(l.indexOf('bestmove')===0){var m=l.split(/\s+/)[1];finish(m&&m!=='(none)'?m:null);}
+      };
+      self.listener=mine;self.out++;
+      self.post('setoption name Skill Level value '+skill);
+      self.post('setoption name MultiPV value 1');
+      self.post('position fen '+fen);
+      self.post('go movetime '+ms);
+      dog=setTimeout(function(){self.post('stop');setTimeout(function(){finish(null);},4000);},ms+6000);
     });
   });
 };
@@ -7067,10 +7107,11 @@ function renderBoard(){
     arrows='<svg class="arrows" viewBox="0 0 8 8" aria-hidden="true">'+arrowSvg(cls.bestUci,'#2fb36a')+'</svg>';
   }
   if(S.retry){arrows=S.retry.show?'<svg class="arrows" viewBox="0 0 8 8" aria-hidden="true">'+arrowSvg(S.retry.c.bestUci,'#2fb36a')+'</svg>':'';}
+  arrows+=engArrowsHtml()+'<svg class="arrows" id="shapes" viewBox="0 0 8 8" aria-hidden="true">'+shapesInner()+'</svg>';
   if(R0&&R0.promo)arrows+=promoHtml(R0);
   if(S.free&&!R0&&S.fp&&S.fp.promo)arrows+=promoHtml({c:{color:S.fp.promo.color}});
   $('board').innerHTML=h+arrows;
-  applyHl();applyRetryUi();
+  applyHl();applyRetryUi();applyDrawUi();ensureSug();
   if(S.anim&&!reduceMotion&&$('animToggle').checked){
     var el=$('board').querySelector('.sq[data-sq="'+S.anim.to+'"] .pc');
     if(el){
@@ -7100,7 +7141,7 @@ function renderBoard(){
   if(sc){
     var det=sc.term==='mate'?'Checkmate':sc.term==='draw'?'Draw':Math.round(w)+'% White · '+Math.round(100-w)+'% Black';
     er.innerHTML='<span class="ev">'+esc(evLabel(sc))+'</span><span>'+det+'</span>'+(rec&&!rec.term?'<span class="dp">depth '+rec.lines[0].depth+'</span>':'');
-  }else er.innerHTML='<span class="ev">–</span><span>'+(S.running?'The engine is working…':'Press “Analyze game” to see the evaluation')+'</span>';
+  }else er.innerHTML='<span class="ev">–</span><span>'+(S.running||S.free?(eng&&eng.failed?'The engine could not load. See Engine details.':'The engine is thinking…'):'Press “Analyze game” to see the evaluation')+'</span>';
   $('evalbar').title=sc?('Evaluation '+fe(sc)+' · White has '+Math.round(w)+'% winning chances'):'Not analyzed yet';
   $('pTop').innerHTML=stripHtml(S.flipped?'w':'b');
   $('pBot').innerHTML=stripHtml(S.flipped?'b':'w');
@@ -7418,8 +7459,8 @@ function freeMovesFor(from,to){
   return newChess(S.fens[S.idx]).moves({verbose:true}).filter(function(m){return m.from===from&&m.to===to;});
 }
 function freePgn(){
-  var t='[Event "Analysis board"]\n[White "White"]\n[Black "Black"]\n[Result "*"]\n\n',out=[];
-  S.moves.forEach(function(m,i){out.push((i%2===0?(Math.floor(i/2)+1)+'. ':'')+m.san);});
+  var t='[Event "Analysis board"]\n[White "White"]\n[Black "Black"]\n[Result "*"]\n'+(S.startFen&&S.startFen!==START_FEN?'[SetUp "1"]\n[FEN "'+S.startFen+'"]\n':'')+'\n',out=[];
+  S.moves.forEach(function(m,i){var pl=i+S.off,num=Math.floor(pl/2)+S.n0;out.push(pl%2===0?num+'. '+m.san:(i===0?num+'... ':'')+m.san);});
   return t+out.join(' ')+' *';
 }
 function freeTruncate(n){
@@ -7438,7 +7479,7 @@ function freeAnalyse(k){
     if(g.moves().length===0){G.pos[k]=terminalRec(g);return;}
     return eng.ready.then(function(){
       var d=Math.max(8,Math.min(+$('depth').value||14,16));
-      return eng.analyze(fen,d,7000);
+      return eng.analyze(fen,d,7000,Math.max(3,engArrN()),liveFeed(G,fen,g.turn()));
     }).then(function(lines){
       if(S!==G||G.fens[k]!==fen||!lines||!lines.length)return;
       G.pos[k]={term:false,lines:normLines(lines,g.turn())};
@@ -7457,12 +7498,13 @@ function freeAnalyse(k){
     elog('Analysis board: '+(e&&e.message?e.message:'engine problem'));
   });
 }
-function startFreeBoard(){
+function startFreeBoard(fen0){
   if(S){setPlaying(false);S.cancel=true;try{stopAll();}catch(e){}}
   SPEECH.cancel();
-  S={raw:'',gameIndex:0,hdr:{},moves:[],fens:[START_FEN],idx:0,flipped:false,pos:[],cls:[],running:false,cancel:false,showArrow:$('arrowToggle').checked,playing:false,anim:null,
-     custom:false,off:0,n0:1,hdrOpening:'',white:{name:'White',elo:''},black:{name:'Black',elo:''},
-     inBook:[true],open:[bookInfo(START_FEN)||null],leftBook:0,bookAlts:[],free:true,fp:{from:null,promo:null},fq:Promise.resolve()};
+  var sf=(typeof fen0==='string'&&fen0)?fen0:START_FEN,isStd=sf===START_FEN,sp=sf.split(' ');
+  S={raw:'',gameIndex:0,hdr:{},moves:[],fens:[sf],idx:0,flipped:false,pos:[],cls:[],running:false,cancel:false,showArrow:$('arrowToggle').checked,playing:false,anim:null,
+     custom:!isStd,off:sp[1]==='b'?1:0,n0:+sp[5]||1,hdrOpening:'',white:{name:'White',elo:''},black:{name:'Black',elo:''},
+     inBook:[isStd],open:[isStd?(bookInfo(START_FEN)||null):null],leftBook:0,bookAlts:[],startFen:sf,free:true,fp:{from:null,promo:null},fq:Promise.resolve()};
   $('gameTitle').textContent='Analysis board';
   $('gameMeta').textContent='Play both sides · every move is graded and explained';
   showView('review');
@@ -7505,6 +7547,24 @@ function freeCommit(m,how){
   go(k,{noSpeak:true,noAnim:how==='drag'});
   progress(0,1,0,'Analysing your move…');
   freeAnalyse(k);
+  if(how!=='engine')freeEngineReply();
+}
+function freeEngineReply(){
+  var G=S;if(!G||!G.free)return;
+  var side=($('fbPlay')||{}).value;if(side!=='w'&&side!=='b')return;
+  if(G.idx!==G.moves.length)return;
+  var fen=G.fens[G.idx],g=newChess(fen);
+  if(g.turn()!==side||g.moves().length===0)return;
+  var lv=+($('fbLevel')||{}).value||11,ms=lv>=20?2000:lv>=16?1200:lv>=11?600:lv>=6?300:150;
+  progress(0,1,0,'Engine is thinking…');
+  G.fq=G.fq.then(function(){
+    if(S!==G||G.fens[G.idx]!==fen)return;
+    return eng.ready.then(function(){return eng.playMove(fen,lv,ms);}).then(function(u){
+      if(S!==G||G.fens[G.idx]!==fen||!u)return;
+      var m=g.moves({verbose:true}).filter(function(x){return x.from+x.to+(x.promotion||'')===u;})[0];
+      if(m)freeCommit(m,'engine');
+    });
+  }).catch(function(e){elog('Engine reply failed: '+(e&&e.message));});
 }
 function freeTake(){
   if(!S||!S.free||S.running||!S.moves.length)return;
@@ -7553,6 +7613,158 @@ function freeUp(D,sq){
     renderBoard();
   }else if(D.wasSel){F.from=null;renderBoard();}
 }
+/* ---------- Engine arrows (top N moves) and hand-drawn arrows ---------- */
+function engArrN(){var e=$('engArrSel');var n=e?+e.value:3;return n>=0&&n<=5?n:3;}
+function curLines(){
+  if(!S)return null;
+  var f=S.fens[S.idx],rec=S.pos[S.idx],sg=S.sug&&S.sug[f],lv=S.live&&S.live[f];
+  var best=null;
+  [rec&&!rec.term?rec.lines:null,sg?sg.lines:null,lv||null].forEach(function(L){if(L&&L.length&&(!best||L.length>best.length))best=L;});
+  return best;
+}
+function liveFeed(G,fen,turn){
+  return function(ls){
+    if(S!==G)return;
+    G.live=G.live||{};
+    try{G.live[fen]=normLines(ls,turn);}catch(e){return;}
+    if(G.liveT)return;
+    G.liveT=setTimeout(function(){
+      G.liveT=0;
+      if(S===G&&G.fens[G.idx]===fen)refreshEngArrows();
+    },180);
+  };
+}
+function refreshEngArrows(){
+  var b=$('board');if(!b||!S)return;
+  var html=engArrowsHtml(),old=b.querySelector('svg.eng');
+  if(old){if(html)old.outerHTML=html;else old.parentNode.removeChild(old);}
+  else if(html){var sh=$('shapes');if(sh)sh.insertAdjacentHTML('beforebegin',html);}
+}
+function engArrowsHtml(){
+  var N=engArrN();if(!S||!N||S.retry)return '';
+  var L=curLines();if(!L||!L.length)return '';
+  L=L.slice(0,N);var n=L.length,out='',seen={};
+  for(var r=n-1;r>=0;r--){ // draw weakest first so the best sits on top
+    var u=L[r].pv&&L[r].pv[0];if(!u||seen[u])continue;seen[u]=1;
+    var op=n===1?0.92:0.92-(r*(0.64/(n-1)));
+    var sw=r===0?0.2:Math.max(0.1,0.17-r*0.015);
+    out+=arrowSvgX(u,ENGCOL[($('engColSel')||{}).value]||ENGCOL.blue,op,sw,r===0?0.46:0.4);
+  }
+  return '<svg class="arrows eng" viewBox="0 0 8 8" aria-hidden="true">'+out+'</svg>';
+}
+function arrowSvgX(uci,color,op,sw,hl){
+  var ca=sqCell(uci.slice(0,2)),cb=sqCell(uci.slice(2,4));
+  var a=[ca[0]+0.5,ca[1]+0.5],b=[cb[0]+0.5,cb[1]+0.5],defs='';
+  if(color==='rainbow'){
+    var gid='rb'+(RBN++);
+    defs='<defs><linearGradient id="'+gid+'" gradientUnits="userSpaceOnUse" x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'">'+['#e53935','#fb8c00','#fdd835','#43a047','#1e88e5','#8e24aa'].map(function(c,i){return '<stop offset="'+(i/5)+'" stop-color="'+c+'"/>';}).join('')+'</linearGradient></defs>';
+    color='url(#'+gid+')';
+  }
+  var dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len;
+  var hw=hl*0.72,sx=a[0]+ux*0.18,sy=a[1]+uy*0.18,ex=b[0]-ux*hl,ey=b[1]-uy*hl;
+  var p2=[ex-uy*hw,ey+ux*hw],p3=[ex+uy*hw,ey-ux*hw];
+  return defs+'<line x1="'+sx+'" y1="'+sy+'" x2="'+ex+'" y2="'+ey+'" stroke="'+color+'" stroke-width="'+sw+'" stroke-linecap="round" opacity="'+op+'"/>'+
+    '<polygon points="'+b+' '+p2+' '+p3+'" fill="'+color+'" opacity="'+op+'"/>';
+}
+function ensureSug(){
+  var N=engArrN();
+  if(!S||!N||S.retry||S.running)return;
+  var fen=S.fens[S.idx],rec=S.pos[S.idx];
+  if(rec&&rec.term)return;
+  var have=rec&&rec.lines?rec.lines.length:0;
+  S.sug=S.sug||{};S.sugBusy=S.sugBusy||{};
+  var sg=S.sug[fen];
+  if(have>=N||(sg&&sg.n>=N)||S.sugBusy[fen+N])return;
+  if(S.free&&!rec)return;
+  if(!rec&&!S.free&&false)return;
+  if(newChess(fen).moves().length===0)return;
+  var G=S;G.sugBusy[fen+N]=1;G.fq=G.fq||Promise.resolve();
+  G.fq=G.fq.then(function(){
+    if(S!==G||G.running)return;
+    var r2=G.pos[G.fens.indexOf(fen)],sg2=G.sug[fen];
+    if((r2&&r2.lines&&r2.lines.length>=N)||(sg2&&sg2.n>=N))return;
+    return eng.ready.then(function(){
+      var d=Math.max(8,Math.min(+$('depth').value||14,14));
+      return eng.analyze(fen,d,5000,Math.max(3,N),liveFeed(G,fen,newChess(fen).turn()));
+    }).then(function(lines){
+      if(S!==G||!lines||!lines.length)return;
+      G.sug[fen]={n:N,lines:normLines(lines,newChess(fen).turn())};
+      if(G.fens[G.idx]===fen){renderBoard();renderLines();}
+    });
+  }).catch(function(){}).then(function(){delete G.sugBusy[fen+N];});
+}
+var SHCOL={g:'#1f8a2e',r:'#d23232',b:'#2a62d6',y:'#e8a100',p:'#8a3fd1',o:'#ef7416',k:'#e03a8f',rb:'rainbow'};
+var SHPAL=[['g','Green'],['r','Red'],['b','Blue'],['y','Yellow'],['o','Orange'],['p','Purple'],['k','Pink'],['rb','Rainbow']];
+var SHSEL='g',RBN=0;
+var ENGCOL={blue:'#2f7df6',green:'#1fa35a',red:'#e04040',purple:'#8a4fe0',orange:'#f08a1c',pink:'#e5489b',rainbow:'rainbow'};
+function buildPalette(){
+  var e=$('shPal');if(!e)return;
+  e.innerHTML=SHPAL.map(function(c){return '<button type="button" data-c="'+c[0]+'" aria-label="'+c[1]+' arrows" title="'+c[1]+'" class="'+(c[0]==='rb'?'rb':'')+'" style="'+(c[0]==='rb'?'':'background:'+SHCOL[c[0]])+'" aria-pressed="'+(SHSEL===c[0])+'"></button>';}).join('');
+}
+function shList(){S.shapes=S.shapes||{};var k=S.fens[S.idx];return S.shapes[k]||(S.shapes[k]=[]);}
+var SH=null,DRAWMODE=false;
+function shapesInner(){
+  if(!S)return '';
+  var arr=(S.shapes&&S.shapes[S.fens[S.idx]])||[],h='';
+  var all=arr.slice();
+  if(SH&&SH.to)all.push({k:SH.to===SH.from?'c':'a',f:SH.from,t:SH.to,c:SH.color,live:1});
+  all.forEach(function(x){
+    var col=SHCOL[x.c]||SHCOL.g;
+    if(x.k==='c'){
+      var c=sqCell(x.f);
+      if(col==='rainbow')col='hsl('+((c[0]*47+c[1]*29)%360)+',85%,50%)';
+      h+='<circle cx="'+(c[0]+0.5)+'" cy="'+(c[1]+0.5)+'" r="0.455" fill="none" stroke="'+col+'" stroke-width="0.075" opacity="'+(x.live?0.6:0.85)+'"/>';
+    }else h+=arrowSvgX(x.f+x.t,col,x.live?0.6:0.85,0.15,0.4);
+  });
+  return h;
+}
+function shapesRender(){var e=$('shapes');if(e)e.innerHTML=shapesInner();}
+function shapeColor(ev){return ev.shiftKey?'r':(ev.ctrlKey||ev.metaKey)?'b':ev.altKey?'y':SHSEL;}
+function shapeToggle(x){
+  var a=shList(),i;
+  for(i=0;i<a.length;i++)if(a[i].k===x.k&&a[i].f===x.f&&a[i].t===x.t){
+    var same=a[i].c===x.c;a.splice(i,1);
+    if(same)return;
+    break;
+  }
+  a.push(x);
+}
+function shapeDown(ev){
+  if(!S||SH)return;
+  var right=ev.button===2,tool=DRAWMODE&&(ev.button===0||ev.button==null);
+  if(!right&&!tool){
+    if(ev.button===0||ev.button==null){var a=S.shapes&&S.shapes[S.fens[S.idx]];if(a&&a.length){S.shapes[S.fens[S.idx]]=[];shapesRender();}}
+    return;
+  }
+  var sq=sqFromPoint(ev.clientX,ev.clientY);if(!sq)return;
+  ev.preventDefault();ev.stopImmediatePropagation();
+  if(typeof DRAG!=='undefined'&&DRAG)endDrag();
+  SH={id:ev.pointerId,from:sq,to:sq,color:shapeColor(ev)};
+  try{$('board').setPointerCapture(ev.pointerId);}catch(e){}
+  shapesRender();
+}
+function shapeMove(ev){
+  if(!SH||ev.pointerId!==SH.id)return;
+  var sq=sqFromPoint(ev.clientX,ev.clientY);
+  if(sq&&sq!==SH.to){SH.to=sq;shapesRender();}
+  ev.stopImmediatePropagation();
+}
+function shapeUp(ev){
+  if(!SH||ev.pointerId!==SH.id)return;
+  var D=SH;SH=null;
+  try{$('board').releasePointerCapture(ev.pointerId);}catch(e){}
+  var sq=sqFromPoint(ev.clientX,ev.clientY)||D.to;
+  shapeToggle(sq===D.from?{k:'c',f:D.from,t:D.from,c:D.color}:{k:'a',f:D.from,t:sq,c:D.color});
+  shapesRender();
+  ev.stopImmediatePropagation();
+}
+function shapeCancel(ev){if(SH&&ev.pointerId===SH.id){SH=null;shapesRender();}}
+function applyDrawUi(){
+  var b=$('board');if(!b)return;
+  b.classList.toggle('drawing',DRAWMODE);
+  var d=$('bDraw');if(d)d.setAttribute('aria-pressed',DRAWMODE?'true':'false');
+}
+
 function renderExplain(){
   var el=$('explain');
   if(S.retry){renderRetryPanel();return;}
@@ -7604,11 +7816,11 @@ function renderLines(){
   var el=$('linesCard'),rec=S.pos[S.idx];
   if(!rec){el.innerHTML='<h2>Engine lines</h2><p class="hint" style="margin-top:6px">'+(S.running?'Waiting for the engine to reach this position…':'Analyze the game to see the engine\'s top three lines for every position.')+'</p>';return;}
   if(rec.term){el.innerHTML='<h2>Engine lines</h2><p class="hint" style="margin-top:6px">The game is over in this position.</p>';return;}
-  var fen=S.fens[S.idx];
-  el.innerHTML='<h2>Engine lines</h2><div class="elines">'+rec.lines.map(function(l){
+  var fen=S.fens[S.idx],LL=curLines()||rec.lines;
+  el.innerHTML='<h2>Engine lines</h2><div class="elines">'+LL.map(function(l){
     var steps=playPv(fen,l.pv,8);
     return '<div class="erow"><span class="pill">'+fe(l.score)+'</span><span class="eline">'+esc(fmtLine(fen,steps))+'</span></div>';
-  }).join('')+'</div><p class="hint" style="margin-top:8px">Depth '+rec.lines[0].depth+'. Evaluations are from White\'s point of view.</p>';
+  }).join('')+'</div><p class="hint" style="margin-top:8px">Depth '+LL[0].depth+'. Evaluations are from White\'s point of view.</p>';
 }
 function renderMoves(){
   var h='';
@@ -8270,8 +8482,15 @@ function wire(){
   try{if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&!/claude\.ai|claudeusercontent/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(function(){});}catch(e){}
   $('sampleOpera').onclick=function(){$('pgn').value=SAMPLES.opera;startGame(SAMPLES.opera);};
   $('sampleLegal').onclick=function(){$('pgn').value=SAMPLES.legal;startGame(SAMPLES.legal);};
-  $('heroBoard').onclick=startFreeBoard;$('importBoard').onclick=startFreeBoard;
-  $('fbNew').onclick=startFreeBoard;$('fbTake').onclick=freeTake;
+  $('heroBoard').onclick=function(){startFreeBoard();};$('importBoard').onclick=function(){startFreeBoard();};
+  $('fbNew').onclick=function(){startFreeBoard(S&&S.free&&S.startFen!==START_FEN&&confirm('Start again from the same set-up position? Cancel for the normal starting position.')?S.startFen:'');};
+  $('fbFen').onclick=function(){
+    var t=prompt('Paste a position in FEN notation (for example from Lichess or Chess.com):','');if(!t)return;
+    t=t.trim();var g=newChess();var ok=false;try{ok=g.load(t);}catch(e){}
+    if(!ok||g.moves().length===0){alert('That does not look like a valid position with moves to play.');return;}
+    startFreeBoard(g.fen());
+  };
+  $('fbPlay').onchange=function(){if(S&&S.free)freeEngineReply();};$('fbTake').onclick=freeTake;
   $('fbLoad').onclick=function(){if(S){setPlaying(false);S.cancel=true;stopAll();}showView('import');};
   $('newGame').onclick=function(){
     if(S){setPlaying(false);S.cancel=true;stopAll();}
@@ -8298,14 +8517,22 @@ function wire(){
   $('soundToggle').onchange=function(){SFX.set(this.checked);if(SFX.on)SFX.play('move');};
   updateSoundUi();
   buildSettings();
-  ['depth','workers','verifyToggle','arrowToggle','hlToggle'].forEach(function(id){persist(id);});
+  ['depth','workers','verifyToggle','arrowToggle','hlToggle','engArrSel','engColSel'].forEach(function(id){persist(id);});
   $('hlToggle').addEventListener('change',function(){applyHl();});
   SPEECH.onStop=function(){clearSquareHl();};
   var exp=$('explain');
   var tapSn=function(ev){var e=ev.target.closest&&ev.target.closest('.sn');if(!e||!S)return;if(ev.type==='keydown'&&ev.key!=='Enter'&&ev.key!==' ')return;var q=(e.getAttribute('data-sq')||'').split(' ').filter(Boolean);if(!q.length)return;ev.preventDefault();var u=e.getAttribute('data-u');S.hl=q;applyHl();markSentence(u==null?null:+u);e.classList.add('on');};
   exp.addEventListener('click',tapSn);exp.addEventListener('keydown',tapSn);
   exp.addEventListener('click',function(ev){var b=ev.target.closest&&ev.target.closest('button');if(!b||!S)return;var id=b.id;if(id==='retryShow')showRetry();else if(id==='retryExit')exitRetry();else if(id==='retryHint')hintRetry();else if(id==='retrySkip')skipRetry();else if(id==='retryNext')nextRetry();else if(id==='retryAgain')retryAgainMissed();});
-  var bd=$('board');bd.addEventListener('pointerdown',retryDown);bd.addEventListener('pointermove',retryMove);bd.addEventListener('pointerup',retryUp);bd.addEventListener('pointercancel',retryCancel);
+  var bd=$('board');
+  bd.addEventListener('pointerdown',shapeDown);bd.addEventListener('pointermove',shapeMove);bd.addEventListener('pointerup',shapeUp);bd.addEventListener('pointercancel',shapeCancel);
+  bd.addEventListener('contextmenu',function(e){e.preventDefault();});
+  buildPalette();$('shPal').onclick=function(e){var b=e.target.closest('button[data-c]');if(!b)return;SHSEL=b.getAttribute('data-c');buildPalette();};
+  var ec=$('engColSel');if(ec)ec.onchange=function(){try{localStorage.setItem('so_engColSel',ec.value);}catch(e){}if(S)renderBoard();};
+  $('bDraw').onclick=function(){DRAWMODE=!DRAWMODE;applyDrawUi();};
+  $('bClear').onclick=function(){if(S&&S.shapes){S.shapes[S.fens[S.idx]]=[];shapesRender();}};
+  var ea=$('engArrSel');if(ea)ea.onchange=function(){try{localStorage.setItem('so_engArrSel',ea.value);}catch(e){}if(S){renderBoard();renderLines();}};
+  bd.addEventListener('pointerdown',retryDown);bd.addEventListener('pointermove',retryMove);bd.addEventListener('pointerup',retryUp);bd.addEventListener('pointercancel',retryCancel);
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&S&&(S.retry||S.rq)){if(DRAG){endDrag();}else exitRetry();}});
   updateRunInfo();
   $('exportCard').addEventListener('toggle',function(){if(this.open&&S)$('exportBox').value=annotatedPgn();});
