@@ -220,6 +220,7 @@ select{background:var(--panel2);border:1px solid var(--line);border-radius:10px;
 .saved .del:hover{border-color:var(--bad);color:var(--bad)}
 .free-only{display:none!important}
 body.free-mode .free-only{display:flex!important;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap}
+@media(pointer:coarse){.shpal button{width:32px;height:32px}.shpal{gap:7px}}
 @media(max-width:700px){body.free-mode #gameMeta{display:none}body.free-mode .gameinfo{margin-bottom:6px}}
 body.free-mode .not-free,body.free-mode #gamePick,body.free-mode #retrySide{display:none!important}
 .board.retrying,.board.drawing{touch-action:none}
@@ -227,7 +228,7 @@ body.free-mode .not-free,body.free-mode #gamePick,body.free-mode #retrySide{disp
 #bDraw[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
 .arrows.eng{z-index:5}
 .shpal{display:inline-flex;gap:5px;align-items:center;padding:0 4px}
-.shpal button{width:22px;height:22px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer;box-shadow:0 0 0 1px rgba(0,0,0,.18)}
+.shpal button{width:26px;height:26px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer;box-shadow:0 0 0 1px rgba(0,0,0,.18)}
 .shpal button[aria-pressed="true"]{border-color:var(--ink,#1a1f27);transform:scale(1.15)}
 .shpal button.rb{background:conic-gradient(#e53935,#fb8c00,#fdd835,#43a047,#1e88e5,#8e24aa,#e53935)}
 .board.retrying .sq{cursor:pointer}
@@ -483,8 +484,7 @@ body.on-start .l-final{background:radial-gradient(600px 300px at 50% 0,rgba(88,7
         <div class="srow"><label for="themeSel">Colours</label><select id="themeSel"><option value="slate">Slate</option><option value="walnut">Walnut</option><option value="moss">Moss</option><option value="ink">Ink</option></select><span></span></div>
         <label class="toggle"><input type="checkbox" id="arrowToggle" checked> Show the best-move arrow</label>
         <div class="srow"><label for="engArrSel">Engine arrows</label><select id="engArrSel"><option value="0">Off</option><option value="1">Top 1 move</option><option value="2">Top 2 moves</option><option value="3" selected>Top 3 moves</option><option value="4">Top 4 moves</option><option value="5">Top 5 moves</option></select><span></span></div>
-        <div class="srow"><label for="engColSel">Engine arrow colour</label><select id="engColSel"><option value="blue">Blue</option><option value="green">Green</option><option value="red">Red</option><option value="purple">Purple</option><option value="orange">Orange</option><option value="pink">Pink</option><option value="rainbow">Rainbow</option></select><span></span></div>
-        <p class="hint" style="margin:2px 0 6px">Shows the engine's best moves for the position on the board before you play. The strongest is solid, weaker ones fade. Draw your own arrows with a right-click drag (or the Draw button on a phone).</p>
+        <p class="hint" style="margin:2px 0 6px">Shows the engine's best moves for the position on the board before you play. The strongest is solid, weaker ones fade. Pick the arrow colour with the coloured dots under the board: it is used for these engine arrows and for arrows you draw yourself (right-click drag, or the Draw button on a phone).</p>
         <label class="toggle"><input type="checkbox" id="hlToggle" checked> Highlight squares as the coach explains them</label>
         <label class="toggle"><input type="checkbox" id="animToggle" checked> Animate piece moves</label>
       </div>
@@ -643,7 +643,8 @@ body.on-start .l-final{background:radial-gradient(600px 300px at 50% 0,rgba(88,7
               <button id="bLast" aria-label="Last position"><svg viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M6 5l7 7-7 7"/></svg></button>
             </div>
             <div class="opts">
-              <span id="shPal" class="shpal" role="group" aria-label="Arrow colour"></span>
+              <button class="btn sm not-free" id="bExplore" type="button" title="Open this position on the analysis board and try your own moves">Explore from here</button>
+              <span class="hint" style="margin-left:6px">Arrow colour</span><span id="shPal" class="shpal" role="group" aria-label="Arrow colour"></span>
               <button class="btn sm" id="bDraw" type="button" aria-pressed="false" title="Draw arrows and circles with a finger. On a computer, right-click and drag.">Draw</button>
               <button class="btn sm" id="bClear" type="button" title="Clear drawn arrows">Clear</button>
               <button class="btn sm" id="bFlip" aria-label="Flip board">Flip</button>
@@ -7463,6 +7464,30 @@ function freePgn(){
   S.moves.forEach(function(m,i){var pl=i+S.off,num=Math.floor(pl/2)+S.n0;out.push(pl%2===0?num+'. '+m.san:(i===0?num+'... ':'')+m.san);});
   return t+out.join(' ')+' *';
 }
+function freeSave(){
+  try{
+    if(!S||!S.free)return;
+    localStorage.setItem('so_freeboard',JSON.stringify({fen:S.startFen||START_FEN,uci:S.moves.map(function(m){return m.from+m.to+(m.promotion||'');}),idx:S.idx}));
+  }catch(e){}
+}
+function freeResume(d){
+  startFreeBoard(d.fen&&d.fen!==START_FEN?d.fen:undefined);
+  var G=S,n=0;
+  (d.uci||[]).forEach(function(u){
+    var g=newChess(G.fens[G.fens.length-1]),m=g.moves({verbose:true}).filter(function(x){return x.from+x.to+(x.promotion||'')===u;})[0];
+    if(!m)return;
+    var mv=g.move({from:m.from,to:m.to,promotion:m.promotion}),k=G.moves.length+1,nf=g.fen(),prevIn=G.inBook[k-1],inb=!!(prevIn&&inBook(nf));
+    G.moves.push(mv);G.fens.push(nf);G.inBook[k]=inb;G.open[k]=(inb?bookInfo(nf):null)||G.open[k-1]||null;
+    if(!inb&&prevIn&&!G.leftBook){G.leftBook=k;G.bookAlts=[];}
+    n++;
+  });
+  G.raw=freePgn();
+  var tot=G.moves.length;
+  for(var k=tot;k>=1;k--)freeAnalyse(k);
+  var at=Math.max(0,Math.min(tot,+d.idx||tot));
+  go(at,{silent:true,noSpeak:true});
+  freeSave();
+}
 function freeTruncate(n){
   S.moves.length=n;S.fens.length=n+1;
   S.pos.length=Math.min(S.pos.length,n+1);S.cls.length=Math.min(S.cls.length,n);
@@ -7544,7 +7569,7 @@ function freeCommit(m,how){
     S.bookAlts=newChess(fen).moves({verbose:true}).filter(function(x){var q=newChess(fen);q.move(x);return inBook(q.fen());}).map(function(x){return x.san;});
   }
   S.raw=freePgn();
-  go(k,{noSpeak:true,noAnim:how==='drag'});
+  go(k,{noSpeak:true,noAnim:how==='drag'});freeSave();
   progress(0,1,0,'Analysing your move…');
   freeAnalyse(k);
   if(how!=='engine')freeEngineReply();
@@ -7569,7 +7594,7 @@ function freeEngineReply(){
 function freeTake(){
   if(!S||!S.free||S.running||!S.moves.length)return;
   var n=S.moves.length-1;
-  freeTruncate(n);S.raw=freePgn();
+  freeTruncate(n);S.raw=freePgn();freeSave();
   var ni=Math.min(S.idx,n);
   SPEECH.cancel();S.idx=ni;S.hl=null;S.anim=null;
   renderAll();SFX.play('back');
@@ -7648,7 +7673,7 @@ function engArrowsHtml(){
     var u=L[r].pv&&L[r].pv[0];if(!u||seen[u])continue;seen[u]=1;
     var op=n===1?0.92:0.92-(r*(0.64/(n-1)));
     var sw=r===0?0.2:Math.max(0.1,0.17-r*0.015);
-    out+=arrowSvgX(u,ENGCOL[($('engColSel')||{}).value]||ENGCOL.blue,op,sw,r===0?0.46:0.4);
+    out+=arrowSvgX(u,SHCOL[SHSEL]||SHCOL.g,op,sw,r===0?0.46:0.4);
   }
   return '<svg class="arrows eng" viewBox="0 0 8 8" aria-hidden="true">'+out+'</svg>';
 }
@@ -8482,7 +8507,12 @@ function wire(){
   try{if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&!/claude\.ai|claudeusercontent/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(function(){});}catch(e){}
   $('sampleOpera').onclick=function(){$('pgn').value=SAMPLES.opera;startGame(SAMPLES.opera);};
   $('sampleLegal').onclick=function(){$('pgn').value=SAMPLES.legal;startGame(SAMPLES.legal);};
-  $('heroBoard').onclick=function(){startFreeBoard();};$('importBoard').onclick=function(){startFreeBoard();};
+  var openBoard=function(){
+    var d=null;try{d=JSON.parse(localStorage.getItem('so_freeboard')||'null');}catch(e){}
+    if(d&&d.uci&&d.uci.length&&confirm('Continue your last analysis board ('+d.uci.length+' moves)? Press Cancel for a new board.'))freeResume(d);
+    else startFreeBoard();
+  };
+  $('heroBoard').onclick=openBoard;$('importBoard').onclick=openBoard;
   $('fbNew').onclick=function(){startFreeBoard(S&&S.free&&S.startFen!==START_FEN&&confirm('Start again from the same set-up position? Cancel for the normal starting position.')?S.startFen:'');};
   $('fbFen').onclick=function(){
     var t=prompt('Paste a position in FEN notation (for example from Lichess or Chess.com):','');if(!t)return;
@@ -8517,7 +8547,7 @@ function wire(){
   $('soundToggle').onchange=function(){SFX.set(this.checked);if(SFX.on)SFX.play('move');};
   updateSoundUi();
   buildSettings();
-  ['depth','workers','verifyToggle','arrowToggle','hlToggle','engArrSel','engColSel'].forEach(function(id){persist(id);});
+  ['depth','workers','verifyToggle','arrowToggle','hlToggle','engArrSel'].forEach(function(id){persist(id);});
   $('hlToggle').addEventListener('change',function(){applyHl();});
   SPEECH.onStop=function(){clearSquareHl();};
   var exp=$('explain');
@@ -8527,8 +8557,9 @@ function wire(){
   var bd=$('board');
   bd.addEventListener('pointerdown',shapeDown);bd.addEventListener('pointermove',shapeMove);bd.addEventListener('pointerup',shapeUp);bd.addEventListener('pointercancel',shapeCancel);
   bd.addEventListener('contextmenu',function(e){e.preventDefault();});
-  buildPalette();$('shPal').onclick=function(e){var b=e.target.closest('button[data-c]');if(!b)return;SHSEL=b.getAttribute('data-c');buildPalette();};
-  var ec=$('engColSel');if(ec)ec.onchange=function(){try{localStorage.setItem('so_engColSel',ec.value);}catch(e){}if(S)renderBoard();};
+  try{var sc=localStorage.getItem('so_arrowcol');if(sc&&SHCOL[sc])SHSEL=sc;}catch(e){}
+  buildPalette();$('shPal').onclick=function(e){var b=e.target.closest('button[data-c]');if(!b)return;SHSEL=b.getAttribute('data-c');try{localStorage.setItem('so_arrowcol',SHSEL);}catch(e){}buildPalette();if(S){refreshEngArrows();shapesRender();}};
+  $('bExplore').onclick=function(){if(!S||S.free)return;setPlaying(false);startFreeBoard(S.fens[S.idx]);};
   $('bDraw').onclick=function(){DRAWMODE=!DRAWMODE;applyDrawUi();};
   $('bClear').onclick=function(){if(S&&S.shapes){S.shapes[S.fens[S.idx]]=[];shapesRender();}};
   var ea=$('engArrSel');if(ea)ea.onchange=function(){try{localStorage.setItem('so_engArrSel',ea.value);}catch(e){}if(S){renderBoard();renderLines();}};
