@@ -1,0 +1,16 @@
+Copyright (c) 2026 Veer. All rights reserved.
+
+The website code in index.html, the logo and icons, and the written text are
+the work of Veer. You may use the website, but you may not copy, re-upload,
+sell or redistribute this code, logo or design without written permission.
+
+Third-party software included in this repository:
+
+Stockfish (stockfish-*.js and stockfish-*.wasm) is free software distributed
+under the GNU General Public License version 3 (GPL-3.0). Those files are NOT
+covered by the copyright statement above. Licence text:
+https://www.gnu.org/licenses/gpl-3.0.html
+Stockfish source code: https://github.com/official-stockfish/Stockfish
+Project page: https://stockfishchess.org/
+
+This project is not affiliated with Chess.com or Lichess.
